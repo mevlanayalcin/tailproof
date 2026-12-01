@@ -1,0 +1,6 @@
+allowBuilds:
+  esbuild: true
+  "@tailwindcss/oxide": true
+  sharp: true
+  bufferutil: false
+  utf-8-validate: false

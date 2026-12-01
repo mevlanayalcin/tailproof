@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #090c10;
+  --bg-panel: #0f141c;
+  --bg-elevated: #141b26;
+  --border-subtle: #1d2634;
+  --border-strong: #2b384c;
+  --text-primary: #eef2f7;
+  --text-secondary: #8c9bb0;
+  --text-muted: #5c6b80;
+  --accent-emerald: #10b981;
+  --accent-amber: #f59e0b;
+  --accent-red: #ef4444;
+  --accent-sky: #38bdf8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel {
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+
+.panel-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+}
+
+/* Override wallet adapter button to match terminal aesthetic */
+.wallet-adapter-button {
+  background-color: #141b26 !important;
+  border: 1px solid #2b384c !important;
+  border-radius: 5px !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  font-family: var(--font-mono), monospace !important;
+  color: #eef2f7 !important;
+  line-height: 1 !important;
+}
+
+.wallet-adapter-button:hover {
+  background-color: #1c2635 !important;
+  border-color: #38bdf8 !important;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #090c10;
+}
+::-webkit-scrollbar-thumb {
+  background: #233044;
+  border-radius: 3px;
+}
