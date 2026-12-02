@@ -325,3 +325,55 @@ describe("Backtest Liquidity-Depth Cap Guard", () => {
     expect(capped.fullUniverse.finalEquityUsd).toBeGreaterThan(uncapped.fullUniverse.finalEquityUsd);
   });
 });
+
+import { runMonteCarloAndTwap } from "../src/lib/quant/monte-carlo";
+
+describe("10,000-Path Bootstrap Monte Carlo VaR/CVaR & TWAP Slicer", () => {
+  it("computes CVaR >= VaR95 and recommends multi-slice TWAP for large orders in moderate pools", () => {
+    const candles = Array.from({ length: 72 }, (_, i) => {
+      const price = 100 * Math.exp(Math.sin(i / 4) * 0.04 + (i % 5 === 0 ? -0.015 : 0.004));
+      return {
+        timestamp: 1764000000 + i * 3600,
+        open: price * 0.995,
+        high: price * 1.01,
+        low: price * 0.99,
+        close: price,
+        volumeUsd: 120_000,
+      };
+    });
+    const report = runMonteCarloAndTwap({
+      poolAddress: "TestPool11111111111111111111111111111111111",
+      candles,
+      orderUsd: 50_000,
+      reserveUsd: 200_000,
+      paths: 4_000,
+      horizonHours: 24,
+    });
+    expect(report.cvar95Pct).toBeGreaterThanOrEqual(report.var95Pct);
+    expect(report.var99Pct).toBeGreaterThanOrEqual(report.var95Pct);
+    expect(report.histogram).toHaveLength(24);
+    expect(report.optimalSlices).toBeGreaterThan(1);
+    expect(report.maxUsdSaved).toBeGreaterThan(0);
+  });
+});
+
+describe("TWAP 1x AMM Impact Consistency with amm.ts", () => {
+  it("matches exact 50/50 one-sided depth Q/(R/2 + Q) on 1x Market slice", () => {
+    const candles = Array.from({ length: 24 }, (_, i) => ({
+      timestamp: 1764000000 + i * 3600,
+      open: 10,
+      high: 10.2,
+      low: 9.8,
+      close: 10 * (1 + (i % 2 === 0 ? 0.01 : -0.01)),
+      volumeUsd: 100_000,
+    }));
+    const rep = runMonteCarloAndTwap({
+      poolAddress: "PoolConsistency1111111111111111111111111111",
+      candles,
+      orderUsd: 25_000,
+      reserveUsd: 500_000, // one-sided depth = 250,000 => 25k / 275k = 909.1 bps
+    });
+    expect(rep.twapSchedule[0].ammImpactBps).toBeCloseTo(909.1, 0);
+    expect(rep.isSyntheticFallback).toBe(false);
+  });
+});

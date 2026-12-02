@@ -107,3 +107,11 @@ pnpm start
 ## Attribution & Disclaimer
 
 Market data, onchain pool analytics, wallet trade histories, RWA datasets, and real-time trade streams are **Data by CoinGecko API** ([coingecko.com/en/api](https://www.coingecko.com/en/api)). TailProof provides quantitative analytics and execution telemetry for informational purposes only and is not financial advice.
+
+## Institutional Quantitative Risk Engine (v2 Upgrade)
+
+- **10,000-Path Block Bootstrap Monte Carlo VaR/CVaR (`/api/quant-risk`):** Computes 24h 95%/99% Value-at-Risk, 95% Expected Shortfall (CVaR), annualized realized volatility, and interactive 24-bin return tail histogram from 168 live hourly CoinGecko candles (`/onchain/networks/solana/pools/{pool}/ohlcv/hour`).
+- **Almgren-Chriss × Constant-Product AMM Optimal TWAP Slicer:** Reconciles 50/50 constant-product one-sided depth (`R/2`) with volatility timing risk and Solana priority fees across `1x` to `16x` schedules to compute optimal slice count and exact USD saved vs. a single market order.
+- **14/14 Vitest unit tests** passing (`0` secrets, `0` E2E errors).
+
+![Monte Carlo VaR/CVaR & Optimal TWAP Slicer](docs/screenshots/05-monte-carlo-twap-quant.png)

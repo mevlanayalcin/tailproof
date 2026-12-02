@@ -16,6 +16,7 @@ import {
 import type { ApiAuditEntry } from "@/lib/coingecko/types";
 import type { PreTradeRiskVerdict } from "@/lib/quant/risk-gates";
 import type { JupiterQuoteSummary } from "@/lib/solana/jupiter";
+import type { QuantRiskReport } from "@/lib/quant/monte-carlo";
 import { TOKEN_PRESETS } from "@/lib/solana/presets";
 import { fmtBps, fmtPrice, fmtTime, fmtUsd, shortAddr } from "@/lib/format";
 
@@ -81,6 +82,7 @@ export function PreTradeDesk({
 
   const [mintInput, setMintInput] = useState(initialMint || TOKEN_PRESETS[0].mint);
   const [orderUsd, setOrderUsd] = useState(5000);
+  const [orderInputStr, setOrderInputStr] = useState("5000");
   const [data, setData] = useState<PreTradePayload | null>(null);
   const [paperTrades, setPaperTrades] = useState<PaperTrade[]>([]);
   const [loading, setLoading] = useState(false);
@@ -88,6 +90,9 @@ export function PreTradeDesk({
   const [copiedBlink, setCopiedBlink] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [simLoading, setSimLoading] = useState(false);
+  const [quantRisk, setQuantRisk] = useState<QuantRiskReport | null>(null);
+  const [quantLoading, setQuantLoading] = useState(false);
+  const [quantError, setQuantError] = useState<string | null>(null);
   const [simResult, setSimResult] = useState<{
     mode: string;
     unitsConsumed: number | null;
@@ -96,6 +101,44 @@ export function PreTradeDesk({
     logs: string[];
     swapTransactionBase64: string | null;
   } | null>(null);
+
+  useEffect(() => {
+    const poolAddress = data?.token?.topPoolAddress;
+    if (!poolAddress) {
+      setQuantRisk(null);
+      setQuantError(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    setQuantRisk(null);
+    setQuantError(null);
+    setQuantLoading(true);
+    const usd = data.orderUsd;
+    const reserveUsd = Math.max(1_000, data.token.poolReserveUsd);
+
+    fetch(
+      `/api/quant-risk?poolAddress=${encodeURIComponent(poolAddress)}&orderUsd=${encodeURIComponent(String(usd))}&reserveUsd=${encodeURIComponent(String(reserveUsd))}`,
+      { signal: ctrl.signal }
+    )
+      .then(async (res) => {
+        const j = (await res.json()) as { report?: QuantRiskReport; auditTrail?: ApiAuditEntry[]; error?: string };
+        if (!res.ok || !j.report) throw new Error(j.error || "Quant risk fetch failed");
+        if (!ctrl.signal.aborted) {
+          setQuantRisk(j.report);
+          if (j.auditTrail?.length) onAuditEntries(j.auditTrail);
+        }
+      })
+      .catch((err) => {
+        if (!ctrl.signal.aborted) {
+          setQuantError(err instanceof Error ? err.message : "Quant risk engine unavailable");
+        }
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setQuantLoading(false);
+      });
+
+    return () => ctrl.abort();
+  }, [data?.token?.topPoolAddress, data?.orderUsd, data?.token?.poolReserveUsd, onAuditEntries]);
 
   const runGuard = useCallback(
     async (m: string, usd: number) => {
@@ -613,6 +656,162 @@ export function PreTradeDesk({
               )}
             </div>
           </div>
+          {/* 10,000-Path Bootstrap Monte Carlo VaR/CVaR & Almgren-Chriss Optimal TWAP Slicer */}
+          {(quantLoading || quantRisk || quantError) && (
+            <div className="panel p-4 border border-sky-500/25">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1d2634]">
+                <div>
+                  <div className="text-[10px] font-mono-num uppercase tracking-wider text-sky-400">
+                    Institutional Quant Risk Engine · CoinGecko 168h /ohlcv/hour
+                  </div>
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    10,000-Path Bootstrap Monte Carlo VaR/CVaR &amp; Almgren-Chriss TWAP Slicer
+                  </h3>
+                </div>
+                {quantRisk && (
+                  <div className="flex flex-wrap items-center gap-2 font-mono-num text-[11px]">
+                    <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300">
+                      {quantRisk.candleCount} hourly bars · Ann. Vol {quantRisk.annualizedVolPct}%
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
+                      Optimal: {quantRisk.optimalSlices}x TWAP (saves {fmtUsd(quantRisk.maxUsdSaved)})
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {quantError && (
+                <div className="mt-3 rounded border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-mono-num text-red-300">
+                  {quantError}
+                </div>
+              )}
+              {quantRisk?.isSyntheticFallback && (
+                <div className="mt-3 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-mono-num text-amber-300">
+                  Fewer than 6 live hourly candles available for this pool — conservative baseline volatility applied.
+                </div>
+              )}
+              {quantLoading && !quantRisk ? (
+                <div className="py-6 text-center text-xs font-mono-num text-slate-400">
+                  Running 10,000-path block bootstrap simulation on live CoinGecko hourly candles…
+                </div>
+              ) : (
+                quantRisk && (
+                  <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    {/* Left: Monte Carlo 24h Tail Risk Histogram */}
+                    <div className="lg:col-span-6 space-y-3">
+                      <div className="grid grid-cols-3 gap-2 font-mono-num text-xs">
+                        <div className="rounded bg-[#0d131d] border border-[#1d2634] p-2.5">
+                          <div className="text-[10px] text-slate-500 uppercase">24h 95% VaR</div>
+                          <div className="text-sm font-bold text-amber-300">
+                            {quantRisk.var95Pct > 0 ? `-${quantRisk.var95Pct}%` : "0.0%"} ({fmtUsd(quantRisk.var95Usd)})
+                          </div>
+                        </div>
+                        <div className="rounded bg-[#0d131d] border border-[#1d2634] p-2.5">
+                          <div className="text-[10px] text-slate-500 uppercase">95% CVaR (ES)</div>
+                          <div className="text-sm font-bold text-red-400">
+                            {quantRisk.cvar95Pct > 0 ? `-${quantRisk.cvar95Pct}%` : "0.0%"} ({fmtUsd(quantRisk.cvar95Usd)})
+                          </div>
+                        </div>
+                        <div className="rounded bg-[#0d131d] border border-[#1d2634] p-2.5">
+                          <div className="text-[10px] text-slate-500 uppercase">P(Drop &gt;10%)</div>
+                          <div className="text-sm font-bold text-slate-100">
+                            {quantRisk.probDropOver10Pct}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded bg-[#0a0f17] border border-[#1d2634] p-3">
+                        <div className="flex justify-between text-[10px] font-mono-num text-slate-500 mb-1.5">
+                          <span>24h Simulated Return Distribution (10,000 paths · Crimson = 5% Left Tail)</span>
+                          <span>Median {quantRisk.median24hReturnPct >= 0 ? "+" : ""}{quantRisk.median24hReturnPct}%</span>
+                        </div>
+                        <svg viewBox="0 0 480 120" className="w-full h-28">
+                          {(() => {
+                            const maxC = Math.max(1, ...quantRisk.histogram.map((b) => b.count));
+                            const bw = 480 / quantRisk.histogram.length;
+                            return quantRisk.histogram.map((b, i) => {
+                              const h = Math.max(2, (b.count / maxC) * 96);
+                              return (
+                                <g key={i}>
+                                  <rect
+                                    x={i * bw + 1}
+                                    y={98 - h}
+                                    width={Math.max(4, bw - 2)}
+                                    height={h}
+                                    rx="2"
+                                    fill={b.isTail ? "#ef4444" : "#38bdf8"}
+                                    opacity={b.isTail ? 0.9 : 0.72}
+                                  >
+                                    <title>{`24h return ~${b.centerPct >= 0 ? "+" : ""}${b.centerPct}% · ${b.count} simulated paths`}</title>
+                                  </rect>
+                                </g>
+                              );
+                            });
+                          })()}
+                          <line x1="0" y1="100" x2="480" y2="100" stroke="#334155" strokeWidth="1" />
+                          <text x="4" y="116" fontSize="9" fontFamily="monospace" fill="#94a3b8">
+                            {quantRisk.histogram[0]?.centerPct ?? -10}%
+                          </text>
+                          <text x="240" y="116" textAnchor="middle" fontSize="9" fontFamily="monospace" fill="#94a3b8">
+                            Median {quantRisk.median24hReturnPct >= 0 ? "+" : ""}{quantRisk.median24hReturnPct}%
+                          </text>
+                          <text x="476" y="116" textAnchor="end" fontSize="9" fontFamily="monospace" fill="#94a3b8">
+                            +{quantRisk.histogram[quantRisk.histogram.length - 1]?.centerPct ?? 10}%
+                          </text>
+                        </svg>
+                      </div>
+                    </div>
+
+                    {/* Right: Almgren-Chriss Optimal TWAP Slicer Table */}
+                    <div className="lg:col-span-6">
+                      <div className="text-[11px] font-mono-num text-slate-400 mb-2">
+                        Execution Cost Frontier for {fmtUsd(quantRisk.orderUsd)} order into {fmtUsd(quantRisk.reserveUsd)} pool (10m spacing):
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs font-mono-num">
+                          <thead className="text-[10px] uppercase text-slate-500 border-b border-[#1d2634]">
+                            <tr>
+                              <th className="py-1.5 text-left">Schedule</th>
+                              <th className="py-1.5 text-right">AMM Impact</th>
+                              <th className="py-1.5 text-right">Vol Risk</th>
+                              <th className="py-1.5 text-right">Fee</th>
+                              <th className="py-1.5 text-right">Total IS</th>
+                              <th className="py-1.5 text-right">Net Saved</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#161e2b]">
+                            {quantRisk.twapSchedule.map((opt) => (
+                              <tr
+                                key={opt.slices}
+                                className={opt.recommended ? "bg-emerald-500/10 text-emerald-200" : "text-slate-300"}
+                              >
+                                <td className="py-1.5 font-semibold">
+                                  {opt.slices === 1 ? "1x Market" : `${opt.slices}x TWAP`}
+                                  {opt.recommended && (
+                                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px]">
+                                      OPTIMAL
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 text-right">{opt.ammImpactBps} bps</td>
+                                <td className="py-1.5 text-right">{opt.timingRiskBps} bps</td>
+                                <td className="py-1.5 text-right text-slate-400">{opt.feeBps} bps</td>
+                                <td className="py-1.5 text-right font-semibold">{opt.totalShortfallBps} bps</td>
+                                <td className="py-1.5 text-right text-emerald-400">
+                                  {opt.usdSavedVsOneShot > 0 ? `+${fmtUsd(opt.usdSavedVsOneShot)}` : "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          )}
+
         </>
       )}
     </div>
