@@ -290,3 +290,38 @@ describe("CLMM out-of-range fee accrual guard", () => {
     expect(outRange.estimatedFeeAprPct).toBeCloseTo(inRange.estimatedFeeAprPct / 3, 2);
   });
 });
+
+describe("Backtest Liquidity-Depth Cap Guard", () => {
+  it("caps position size to <=5% of pool reserve and lowers friction drag on thin pools", () => {
+    const thinPool: PoolSeriesInput = {
+      poolAddress: "thin1",
+      poolName: "THIN / SOL",
+      dex: "pumpswap",
+      isDecayed: true,
+      reserveUsd: 10_000,
+      candles: [1, 1.01, 1.0, 1.02, 1.07, 1.12, 0.9, 0.7, 0.5, 0.3].map((p, idx) => ({
+        timestamp: 1700000000 + idx * 3600,
+        open: p * 0.99,
+        high: p * 1.02,
+        low: p * 0.98,
+        close: p,
+        volumeUsd: 50_000,
+      })),
+    };
+    const baseCfg: BacktestConfig = {
+      initialCapitalUsd: 25_000,
+      positionSizePct: 20, // $5,000 raw order into $10,000 pool = 50% of pool!
+      strategy: "momentum_breakout",
+      lookbackBars: 4,
+      takeProfitPct: 20,
+      stopLossPct: 12,
+      dexFeeBps: 25,
+      priorityFeeUsd: 0.25,
+      maxHoldBars: 6,
+    };
+    const uncapped = runSurvivorshipBacktest([thinPool], baseCfg);
+    const capped = runSurvivorshipBacktest([thinPool], { ...baseCfg, maxPoolParticipationPct: 5 });
+    expect(capped.fullUniverse.avgSlippageBps).toBeLessThan(uncapped.fullUniverse.avgSlippageBps);
+    expect(capped.fullUniverse.finalEquityUsd).toBeGreaterThan(uncapped.fullUniverse.finalEquityUsd);
+  });
+});

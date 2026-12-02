@@ -39,6 +39,7 @@ export function BacktestDesk({
   const [dexFeeBps, setDexFeeBps] = useState(25);
   const [priorityFee, setPriorityFee] = useState(0.35);
   const [timeframe, setTimeframe] = useState<"hour" | "day">("hour");
+  const [enforceLiqCap, setEnforceLiqCap] = useState(false);
 
   const [data, setData] = useState<BacktestPayload | null>(null);
   const [selectedPool, setSelectedPool] = useState<string | null>(null);
@@ -65,6 +66,7 @@ export function BacktestDesk({
           timeframe,
           survivorCount: 5,
           includeDecayedCount: 4,
+          maxPoolParticipationPct: enforceLiqCap ? 5 : undefined,
         }),
       });
       const json = await res.json();
@@ -80,7 +82,7 @@ export function BacktestDesk({
     } finally {
       setLoading(false);
     }
-  }, [capital, posSize, strategy, tp, sl, dexFeeBps, priorityFee, timeframe, onAuditEntries]);
+  }, [capital, posSize, strategy, tp, sl, dexFeeBps, priorityFee, timeframe, enforceLiqCap, onAuditEntries]);
 
   useEffect(() => {
     runTest();
@@ -208,6 +210,35 @@ export function BacktestDesk({
               {loading ? "Running…" : "Run Backtest"}
             </button>
           </div>
+        </div>
+        <div className="mt-2.5 pt-2.5 border-t border-[#161e2b] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <label className="inline-flex items-center gap-2 text-slate-300 cursor-pointer font-mono-num">
+            <input
+              type="checkbox"
+              checked={enforceLiqCap}
+              onChange={(e) => setEnforceLiqCap(e.target.checked)}
+              className="accent-sky-400"
+            />
+            Enforce TailProof Liquidity-Depth Cap (&le;5% of pool reserve per trade)
+          </label>
+          {cmp && (
+            <button
+              onClick={() => {
+                const hdr = "pool,is_decayed,entry_ts,exit_ts,position_usd,entry_slip_bps,exit_slip_bps,gross_pnl_usd,friction_usd,net_pnl_usd,exit_reason";
+                const rows = cmp.fullUniverse.trades.map((t) =>
+                  [t.poolName, t.isDecayed, t.entryTime, t.exitTime, t.positionUsd.toFixed(2), t.entrySlippageBps.toFixed(1), t.exitSlippageBps.toFixed(1), t.grossPnlUsd.toFixed(2), t.totalFrictionUsd.toFixed(2), t.netPnlUsd.toFixed(2), t.exitReason].join(",")
+                );
+                const blob = new Blob([[hdr, ...rows].join("\n")], { type: "text/csv" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = `tailproof-backtest-${strategy}.csv`;
+                a.click();
+              }}
+              className="px-2.5 py-1 rounded border border-[#233044] bg-[#090c10] hover:border-sky-400 text-[11px] font-mono-num text-sky-300"
+            >
+              Export Backtest CSV
+            </button>
+          )}
         </div>
       </div>
 

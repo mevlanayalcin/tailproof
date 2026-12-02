@@ -23,6 +23,7 @@ const BacktestReqSchema = z.object({
   timeframe: z.enum(["hour", "day"]).default("hour"),
   includeDecayedCount: z.number().int().min(1).max(6).default(4),
   survivorCount: z.number().int().min(2).max(8).default(5),
+  maxPoolParticipationPct: z.number().min(0).max(100).optional(),
 });
 
 async function executeBacktest(input: z.infer<typeof BacktestReqSchema>) {
@@ -56,6 +57,7 @@ async function executeBacktest(input: z.infer<typeof BacktestReqSchema>) {
 
   const seenPools = new Set<string>();
   const seenBaseTokens = new Set<string>();
+  const seenNames = new Set<string>();
   const candidates: Array<{
     poolAddress: string;
     poolName: string;
@@ -69,12 +71,14 @@ async function executeBacktest(input: z.infer<typeof BacktestReqSchema>) {
     if (candidates.filter((c) => !c.isDecayed).length >= input.survivorCount) break;
     const addr = p.attributes.address;
     const baseId = p.relationships?.base_token?.data?.id ?? addr;
-    if (seenPools.has(addr) || seenBaseTokens.has(baseId)) continue;
+    const normName = p.attributes.name.trim().toLowerCase();
+    if (seenPools.has(addr) || seenBaseTokens.has(baseId) || seenNames.has(normName)) continue;
     if (/USDC.*USDT|USDT.*USDC|USDS.*USDC|WSOL.*SOL/i.test(p.attributes.name)) continue;
     const reserveUsd = Number(p.attributes.reserve_in_usd ?? 0) || 0;
     if (reserveUsd < 100_000 || reserveUsd > 250_000_000) continue;
     seenPools.add(addr);
     seenBaseTokens.add(baseId);
+    seenNames.add(normName);
     candidates.push({
       poolAddress: addr,
       poolName: p.attributes.name,
@@ -89,9 +93,11 @@ async function executeBacktest(input: z.infer<typeof BacktestReqSchema>) {
     if (candidates.filter((c) => c.isDecayed).length >= input.includeDecayedCount) break;
     const addr = p.attributes.address;
     const baseId = p.relationships?.base_token?.data?.id ?? addr;
-    if (seenPools.has(addr) || seenBaseTokens.has(baseId)) continue;
+    const normName = p.attributes.name.trim().toLowerCase();
+    if (seenPools.has(addr) || seenBaseTokens.has(baseId) || seenNames.has(normName)) continue;
     seenPools.add(addr);
     seenBaseTokens.add(baseId);
+    seenNames.add(normName);
     candidates.push({
       poolAddress: addr,
       poolName: p.attributes.name,
@@ -135,6 +141,7 @@ async function executeBacktest(input: z.infer<typeof BacktestReqSchema>) {
     dexFeeBps: input.dexFeeBps,
     priorityFeeUsd: input.priorityFeeUsd,
     maxHoldBars: input.maxHoldBars,
+    maxPoolParticipationPct: input.maxPoolParticipationPct,
   };
 
   const comparison = runSurvivorshipBacktest(poolSeries, cfg);

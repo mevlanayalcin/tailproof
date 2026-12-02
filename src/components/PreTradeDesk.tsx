@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { Transaction } from "@solana/web3.js";
+import { Transaction, VersionedTransaction } from "@solana/web3.js";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -87,12 +87,22 @@ export function PreTradeDesk({
   const [error, setError] = useState<string | null>(null);
   const [copiedBlink, setCopiedBlink] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [simLoading, setSimLoading] = useState(false);
+  const [simResult, setSimResult] = useState<{
+    mode: string;
+    unitsConsumed: number | null;
+    prioritizationFeeLamports: number | null;
+    simulationError: string | null;
+    logs: string[];
+    swapTransactionBase64: string | null;
+  } | null>(null);
 
   const runGuard = useCallback(
     async (m: string, usd: number) => {
       setLoading(true);
       setError(null);
       setActionMsg(null);
+      setSimResult(null);
       try {
         const res = await fetch(
           `/api/pretrade?mint=${encodeURIComponent(m.trim())}&orderUsd=${usd}`
@@ -173,6 +183,48 @@ export function PreTradeDesk({
       setActionMsg(`Onchain Memo attestation sent! Tx: ${sig}`);
     } catch (e) {
       setActionMsg(e instanceof Error ? e.message : "Transaction cancelled or failed.");
+    }
+  };
+
+  const simulateMainnetSwap = async () => {
+    if (!data?.jupiterQuote?.rawQuote) {
+      setActionMsg("No Jupiter route available to simulate.");
+      return;
+    }
+    setSimLoading(true);
+    setActionMsg(null);
+    try {
+      const res = await fetch("/api/swap-simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quoteResponse: data.jupiterQuote.rawQuote,
+          userPublicKey: publicKey?.toBase58(),
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || "Simulation failed");
+      setSimResult(j);
+      setActionMsg(
+        j.simulationError
+          ? `Mainnet RPC simulateTransaction returned error (normal if simulated wallet lacks USDC balance): ${j.simulationError}`
+          : `Solana Mainnet RPC simulation succeeded: ${j.unitsConsumed?.toLocaleString() ?? "n/a"} compute units consumed.`
+      );
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : "Simulation failed");
+    } finally {
+      setSimLoading(false);
+    }
+  };
+
+  const executeLiveSwap = async () => {
+    if (!simResult?.swapTransactionBase64 || !publicKey) return;
+    try {
+      const vtx = VersionedTransaction.deserialize(Buffer.from(simResult.swapTransactionBase64, "base64"));
+      const sig = await sendTransaction(vtx, connection);
+      setActionMsg(`Live Solana Jupiter swap broadcast! Tx: ${sig}`);
+    } catch (e) {
+      setActionMsg(e instanceof Error ? e.message : "Swap cancelled");
     }
   };
 
@@ -330,6 +382,21 @@ export function PreTradeDesk({
                   {data.verdict.verdict === "BLOCK" ? "Log Blocked Override (Paper)" : "Record Paper Execution"}
                 </button>
                 <button
+                  onClick={simulateMainnetSwap}
+                  disabled={simLoading || !data.jupiterQuote}
+                  className="px-3 py-1.5 rounded border border-indigo-400/50 bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 font-medium text-xs disabled:opacity-50"
+                >
+                  {simLoading ? "Simulating RPC…" : "Simulate Swap (Mainnet RPC)"}
+                </button>
+                {simResult?.swapTransactionBase64 && publicKey && data.verdict.verdict !== "BLOCK" && (
+                  <button
+                    onClick={executeLiveSwap}
+                    className="px-3 py-1.5 rounded bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs"
+                  >
+                    Sign &amp; Execute Swap
+                  </button>
+                )}
+                <button
                   onClick={attestOnchain}
                   className="px-3 py-1.5 rounded border border-sky-500/50 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 font-medium text-xs flex items-center gap-1.5"
                 >
@@ -345,6 +412,17 @@ export function PreTradeDesk({
               </div>
               {actionMsg && (
                 <div className="mt-2 text-[11px] font-mono-num text-sky-300 break-all">{actionMsg}</div>
+              )}
+              {simResult && (
+                <div className="mt-2 p-2 rounded bg-[#090c10] border border-indigo-500/30 text-[10px] font-mono-num space-y-1">
+                  <div className="flex justify-between text-indigo-300">
+                    <span>Solana RPC simulateTransaction ({simResult.mode})</span>
+                    <span>CU: {simResult.unitsConsumed?.toLocaleString() ?? "—"}</span>
+                  </div>
+                  {simResult.logs.slice(0, 4).map((l, i) => (
+                    <div key={i} className="text-slate-500 truncate">{l}</div>
+                  ))}
+                </div>
               )}
             </div>
 

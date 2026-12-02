@@ -319,9 +319,27 @@ export function ForensicsDesk({
               <h3 className="text-xs font-semibold text-slate-100">
                 Audited Solana Swaps ({data.fills.length} most recent fills)
               </h3>
-              <span className="text-[11px] font-mono-num text-slate-500">
-                Click any token symbol to open Pre-Trade Risk Guard
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] font-mono-num text-slate-500 hidden sm:inline">
+                  Click any token symbol to open Pre-Trade Risk Guard
+                </span>
+                <button
+                  onClick={() => {
+                    const header = "timestamp_utc,dex,side,asset,volume_usd,fill_price_usd,ref_mid_usd,slippage_bps,slippage_usd,mev_reversion_bps,mev_flag,tx_hash";
+                    const rows = data.fills.map((f) =>
+                      [f.timestampIso, f.poolDex, f.side, f.baseSymbol || f.baseTokenAddress, f.volumeUsd.toFixed(2), f.fillPriceUsd, f.referenceMidUsd ?? "", f.slippageBps?.toFixed(2) ?? "", f.slippageUsd?.toFixed(4) ?? "", f.mevReversionBps?.toFixed(2) ?? "", f.mevRiskFlag, f.txHash].join(",")
+                    );
+                    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv" });
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(blob);
+                    a.download = `tailproof-forensics-${data.wallet.slice(0, 8)}.csv`;
+                    a.click();
+                  }}
+                  className="px-2 py-1 rounded border border-[#233044] bg-[#090c10] hover:border-sky-400 text-[11px] font-mono-num text-sky-300"
+                >
+                  Export CSV
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs font-mono-num">

@@ -59,7 +59,25 @@ export function RwaLongTailDesk({
   const [lpDeposit, setLpDeposit] = useState(10000);
   const [lpPriceMove, setLpPriceMove] = useState(35);
   const [lpDays, setLpDays] = useState(30);
-  const [lpRangeWidth, setLpRangeWidth] = useState(100); // 100 = full-range V2, <100 = CLMM
+  const [lpRangeWidth, setLpRangeWidth] = useState(100);
+  const [venueDrilldown, setVenueDrilldown] = useState<{
+    symbol: string;
+    loading: boolean;
+    maxCrossVenueSpreadBps?: number;
+    venues?: Array<{ venue: string; venueType: string; pair: string; priceUsd: number; volume24hUsd: number; spreadPct: number | null; tradeUrl: string | null }>;
+  } | null>(null);
+
+  const openVenues = async (coinId: string, symbol: string) => {
+    setVenueDrilldown({ symbol, loading: true });
+    try {
+      const res = await fetch(`/api/rwa-venues?coinId=${encodeURIComponent(coinId)}`);
+      const j = await res.json();
+      if (j.auditTrail) onAuditEntries(j.auditTrail);
+      setVenueDrilldown({ symbol, loading: false, maxCrossVenueSpreadBps: j.maxCrossVenueSpreadBps, venues: j.venues ?? [] });
+    } catch {
+      setVenueDrilldown(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -236,12 +254,20 @@ export function RwaLongTailDesk({
                     {r.maxArbCapacityUsd > 0 ? fmtUsd(r.maxArbCapacityUsd, true) : "—"}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    <button
-                      onClick={() => onInspectMint(r.solanaMint)}
-                      className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 text-[11px]"
-                    >
-                      Quote <ArrowRight className="w-3 h-3" />
-                    </button>
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        onClick={() => openVenues(r.coinId, fmtXStockSymbol(r.symbol))}
+                        className="text-amber-300 hover:text-amber-200 text-[11px]"
+                      >
+                        Venues
+                      </button>
+                      <button
+                        onClick={() => onInspectMint(r.solanaMint)}
+                        className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 text-[11px]"
+                      >
+                        Quote <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -249,6 +275,59 @@ export function RwaLongTailDesk({
           </table>
         </div>
       </div>
+
+      {venueDrilldown && (
+        <div className="panel p-3.5 border-amber-500/40 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-semibold text-slate-100">
+              Cross-Venue CEX vs. Solana DEX Arbitrage Matrix —{" "}
+              <span className="text-amber-300 font-mono-num">{venueDrilldown.symbol}</span>
+              {venueDrilldown.maxCrossVenueSpreadBps !== undefined && (
+                <span className="ml-2 font-mono-num text-emerald-400">
+                  Max Spread: {venueDrilldown.maxCrossVenueSpreadBps.toFixed(1)} bps
+                </span>
+              )}
+            </div>
+            <button onClick={() => setVenueDrilldown(null)} className="text-xs text-slate-400 hover:text-white">
+              Close ✕
+            </button>
+          </div>
+          {venueDrilldown.loading ? (
+            <div className="text-xs font-mono-num text-slate-400 py-3">Querying CoinGecko /rwas/tickers across CEX &amp; Solana DEX venues…</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs font-mono-num">
+                <thead className="text-[10px] uppercase text-slate-500 border-b border-[#1d2634]">
+                  <tr>
+                    <th className="py-1 text-left">Venue</th>
+                    <th className="py-1 text-left">Type</th>
+                    <th className="py-1 text-left">Pair</th>
+                    <th className="py-1 text-right">Price</th>
+                    <th className="py-1 text-right">24h Vol</th>
+                    <th className="py-1 text-right">Bid/Ask</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#161e2b]">
+                  {(venueDrilldown.venues ?? []).slice(0, 8).map((v, i) => (
+                    <tr key={i}>
+                      <td className="py-1.5 text-slate-100">{v.venue}</td>
+                      <td className="py-1.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] ${v.venueType === "SOLANA_DEX" ? "bg-sky-500/15 text-sky-300" : "bg-slate-800 text-slate-300"}`}>
+                          {v.venueType === "SOLANA_DEX" ? "SOLANA DEX" : "CEX / GLOBAL"}
+                        </span>
+                      </td>
+                      <td className="py-1.5 text-slate-400">{v.pair}</td>
+                      <td className="py-1.5 text-right text-slate-100">{fmtPrice(v.priceUsd)}</td>
+                      <td className="py-1.5 text-right text-slate-300">{fmtUsd(v.volume24hUsd, true)}</td>
+                      <td className="py-1.5 text-right text-slate-400">{v.spreadPct !== null ? `${(v.spreadPct * 100).toFixed(1)} bps` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Section 2: Live WebSocket Swap Tape + Interactive LP Impermanent Loss Planner */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

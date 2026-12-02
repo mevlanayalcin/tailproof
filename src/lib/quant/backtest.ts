@@ -20,6 +20,7 @@ export interface BacktestConfig {
   dexFeeBps: number;
   priorityFeeUsd: number; // per swap tx (Solana priority + Jito tip)
   maxHoldBars: number;
+  maxPoolParticipationPct?: number; // optional TailProof liquidity-cap guard (e.g. 5 = cap order at 5% of pool reserve)
 }
 
 export interface SimulatedTrade {
@@ -205,7 +206,12 @@ export function evaluateUniverseBacktest(
 
   for (const item of scheduled) {
     if (equity <= 1) break;
-    const positionUsd = Math.max(25, equity * (cfg.positionSizePct / 100));
+    const rawPositionUsd = Math.max(25, equity * (cfg.positionSizePct / 100));
+    const baseReserveCheck = Math.max(2_000, item.pool.reserveUsd);
+    const positionUsd =
+      cfg.maxPoolParticipationPct && cfg.maxPoolParticipationPct > 0
+        ? Math.min(rawPositionUsd, baseReserveCheck * (cfg.maxPoolParticipationPct / 100))
+        : rawPositionUsd;
     const entryBar = item.candles[item.entryIdx];
     const exitBar = item.candles[item.exitIdx];
 
