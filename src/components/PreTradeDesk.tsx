@@ -828,8 +828,15 @@ export function PreTradeDesk({
                             return (
                               <>
                                 <line x1="24" y1={wallY} x2="436" y2={wallY} stroke="#f59e0b" strokeDasharray="3 3" strokeWidth="1" opacity="0.65" />
+                                <text x="22" y="16" textAnchor="end" fontSize="8" fontFamily="monospace" fill="#64748b">{Math.round(maxBps)}</text>
+                                <text x="22" y={wallY + 3} textAnchor="end" fontSize="8" fontFamily="monospace" fill="#f59e0b">100</text>
                                 <polyline fill="none" stroke="#ef4444" strokeWidth="2.2" points={mktLine} />
                                 <polyline fill="none" stroke="#10b981" strokeWidth="2.2" points={twapLine} />
+                                {pts.map((pt, i) => (
+                                  <circle key={`dot-${pt.label}`} cx={toX(i)} cy={toY(pt.optimalTwapBps)} r="3" fill="#10b981">
+                                    <title>{`${pt.label}: 1x Market ${pt.oneShotBps} bps vs ${pt.optimalSlices}x TWAP ${pt.optimalTwapBps} bps`}</title>
+                                  </circle>
+                                ))}
                                 {pts.map((pt, i) => (
                                   <text key={pt.label} x={toX(i)} y="95" textAnchor="middle" fontSize="8.5" fontFamily="monospace" fill="#94a3b8">
                                     {pt.label}

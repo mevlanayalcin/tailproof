@@ -33,36 +33,6 @@ Compares live **Jupiter Swap v1** executable routes (`lite-api.jup.ag/swap/v1/qu
 
 ---
 
-## How CoinGecko API Is Used
-
-All CoinGecko API calls execute strictly server-side (`src/lib/coingecko/`) with TTL caching, in-flight request deduplication, and zero client-side key exposure. Every response appends to the live **API Audit Ledger** drawer in the UI with endpoint path, parameters, HTTP status, latency, and direct documentation links.
-
-| Capability | CoinGecko Endpoint / Stream | Role in TailProof |
-| :--- | :--- | :--- |
-| Wallet Swap History | `GET /onchain/networks/solana/wallets/{address}/trades` | Pulls exact fill price, USD volume, DEX venue, block slot, and tx signature |
-| Wallet Lifetime PnL | `GET /onchain/wallets/{address}/pnl?networks=solana` | Lifetime realized/unrealized Solana PnL and token count |
-| Historical Pool OHLCV | `GET /onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` | 1m fill-time benchmark mid-price + next-minute MEV reversion; 1h/1d active & decayed pool backtest bars |
-| Pool Screening | `GET /onchain/pools/megafilter` | Pulls active high-liquidity Solana pools (`good_gt_score`) and real decayed/collapsed pools for unbiased backtesting |
-| Token Security | `GET /onchain/networks/solana/tokens/{address}/info` | GT Score, mint/freeze authority, holder count, developer share |
-| Holder Concentration | `GET /onchain/networks/solana/tokens/{address}/top_holders` | Strips known DEX LP vaults to compute true non-LP top-10 holder concentration |
-| Smart Money Flow | `GET /onchain/networks/solana/tokens/{address}/top_traders` | Realized PnL leaders & holding retention (clickable into Execution Forensics) |
-| Batch Enrichment | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Resolves token metadata, live Solana DEX prices, and reserves for up to 30 mints per request |
-| Tokenized Stocks / RWAs | `GET /rwas/issuers/xstocks-ecosystem` & `GET /coins/markets?category=xstocks-ecosystem` | Maps 844 Solana xStock mints and compares Solana DEX pricing against CoinGecko global composite pricing |
-| Live SOL Reference | `GET /onchain/simple/networks/solana/token_price/{sol_mint}` | Real-time SOL/USD conversion for Solana RPC priority fee USD attribution |
-| Real-Time Streaming | `WSS wss://stream.coingecko.com/v1` (`OnchainTrade G2`, `OnchainPoolStats G5`) | Sub-second live Solana swap tape and rolling 5m/1h/24h buy/sell orderflow imbalance relayed via SSE |
-| Quota Telemetry | `GET /key` | Displays live plan credits and RPM budget in the API Audit Ledger |
-
----
-
-## How Solana Is Used
-
-1. **Solana Wallet Standard Integration** (`@solana/wallet-adapter-react`): Connects Phantom, Solflare, Backpack, and any Wallet Standard wallet to audit the user's own swap history in one click or sign onchain risk attestations.
-2. **Solana Mainnet RPC Execution Forensics** (`src/lib/solana/rpc.ts`): Calls `getSlot` and `getTransaction` (`maxSupportedTransactionVersion: 0`) against Solana Mainnet RPC to extract real paid lamport priority fees and compute units consumed per fill, linking every fill directly to Solscan.
-3. **Live Jupiter Swap v1 Route Verification** (`src/lib/solana/jupiter.ts`): Queries `GET /swap/v1/quote` for the requested USDC notional size, compares Jupiter's implied fill price against CoinGecko's onchain market reference in bps, and surfaces active AMM routing hops (`Raydium CLMM`, `Whirlpool`, `Meteora DLMM`, `Phoenix`).
-4. **Solana Actions / Blinks & Onchain Memo Attestation** (`src/app/actions.json/route.ts`, `src/app/api/actions/risk-check/route.ts`): Exposes spec-compliant Solana Actions v2.2 metadata (`X-Action-Version: 2.2`, `X-Blockchain-Ids: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`) and constructs an unsigned Solana Memo (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) transaction attesting the timestamped CoinGecko + Jupiter risk verdict onchain.
-
----
-
 ## Quantitative Formulas & Verification
 
 All financial math lives in pure, deterministic TypeScript modules under `src/lib/quant/` and is verified by `tests/quant.test.ts`:

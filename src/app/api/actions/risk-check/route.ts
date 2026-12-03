@@ -33,6 +33,28 @@ export async function GET(req: NextRequest) {
     const topPool = bundle.topPools[0];
     const poolReserveUsd = Number(topPool?.attributes?.reserve_in_usd ?? 0) || 0;
     const cgPrice = Number(topPool?.attributes?.base_token_price_usd ?? 0) || 0;
+    const poolCreatedAt = topPool?.attributes?.pool_created_at;
+    const poolAgeHours = poolCreatedAt
+      ? Math.max(0, (Date.now() - new Date(poolCreatedAt).getTime()) / 3_600_000)
+      : null;
+
+    const poolAddrs = new Set(bundle.topPools.map((p) => p.attributes.address));
+    const filteredHolders = bundle.topHolders.filter(
+      (h) =>
+        !poolAddrs.has(h.address) &&
+        !(h.label && /pool|raydium|orca|meteora|vault|lp|authority/i.test(h.label))
+    );
+    const top10ExLpPct =
+      filteredHolders.length > 0
+        ? filteredHolders.slice(0, 10).reduce((s, h) => s + (Number(h.percentage) || 0), 0)
+        : bundle.info?.holders?.distribution_percentage?.top_10
+          ? Number(bundle.info.holders.distribution_percentage.top_10)
+          : null;
+    const devHoldingPct =
+      bundle.info?.developer_holding_percentage !== undefined &&
+      bundle.info?.developer_holding_percentage !== null
+        ? Number(bundle.info.developer_holding_percentage)
+        : null;
 
     const quote = await fetchJupiterBuyQuote({ outputMint: mint, outputDecimals: decimals, orderUsd });
     const verdict = evaluatePreTradeRisk({
@@ -46,9 +68,9 @@ export async function GET(req: NextRequest) {
       gtScore: bundle.info?.gt_score ?? null,
       mintAuthority: bundle.info?.mint_authority ?? "unknown",
       freezeAuthority: bundle.info?.freeze_authority ?? "unknown",
-      top10ExLpPct: null,
-      devHoldingPct: null,
-      poolAgeHours: null,
+      top10ExLpPct,
+      devHoldingPct,
+      poolAgeHours,
     });
 
     const symbol = bundle.info?.symbol ?? mint.slice(0, 6);

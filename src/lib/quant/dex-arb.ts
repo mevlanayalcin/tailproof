@@ -40,7 +40,7 @@ export function computeCrossDexDislocation(params: {
   roundTripFeeBps?: number;
 }): CrossDexDislocation | null {
   const feeBps = params.roundTripFeeBps ?? 30; // ~15 bps per leg CLMM/DLMM average + priority fee
-  // Filter to legitimate active pools (>= $25k liquidity, excluding spoofed outliers)
+  // Filter to legitimate active pools (>= $50k liquidity and >= $50k 24h volume)
   const valid = params.pools.filter(
     (p) =>
       Number.isFinite(p.priceUsd) &&
@@ -64,9 +64,10 @@ export function computeCrossDexDislocation(params: {
   const distinct = Array.from(byDex.values());
   if (distinct.length < 2) return null;
 
-  // Compute median price to reject outlier bad-quote pools > 8% away from consensus
+  // Compute true median price to reject outlier pools > 2.5% away from consensus
   const prices = distinct.map((p) => p.priceUsd).sort((a, b) => a - b);
-  const med = prices[Math.floor(prices.length / 2)];
+  const mid = Math.floor(prices.length / 2);
+  const med = prices.length % 2 === 0 ? (prices[mid - 1] + prices[mid]) / 2 : prices[mid];
   const sane = distinct.filter((p) => Math.abs(p.priceUsd - med) / med <= 0.025);
   if (sane.length < 2) return null;
 
