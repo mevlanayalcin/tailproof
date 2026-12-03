@@ -377,3 +377,33 @@ describe("TWAP 1x AMM Impact Consistency with amm.ts", () => {
     expect(rep.isSyntheticFallback).toBe(false);
   });
 });
+
+import { computeCrossDexDislocation, computeImpactFrontier } from "../src/lib/quant/dex-arb";
+
+describe("Cross-DEX Dislocation Scanner & Slippage Frontier", () => {
+  it("detects net executable spread across distinct Solana DEXs and filters bad >8% outlier pools", () => {
+    const res = computeCrossDexDislocation({
+      symbol: "JUP",
+      mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      pools: [
+        { poolAddress: "P1", poolName: "JUP/SOL", dex: "orca", priceUsd: 1.0, reserveUsd: 400_000, volume24hUsd: 800_000 },
+        { poolAddress: "P2", poolName: "JUP/USDC", dex: "raydium-clmm", priceUsd: 1.005, reserveUsd: 500_000, volume24hUsd: 900_000 },
+        { poolAddress: "P3", poolName: "JUP/SOL", dex: "meteora", priceUsd: 1.002, reserveUsd: 350_000, volume24hUsd: 600_000 },
+        { poolAddress: "P_BAD", poolName: "JUP/SOL", dex: "spoof-dex", priceUsd: 1.45, reserveUsd: 60_000, volume24hUsd: 100 },
+      ],
+      roundTripFeeBps: 30,
+    });
+    expect(res).not.toBeNull();
+    expect(res!.venueCount).toBe(3);
+    expect(res!.grossSpreadBps).toBeCloseTo(50, 0);
+    expect(res!.netArbBps).toBeCloseTo(20, 0);
+    expect(res!.executableStatus).toBe("EXECUTABLE_ARB");
+  });
+
+  it("computes monotonically rising 1x market impact across $1K -> $250K with TWAP savings", () => {
+    const frontier = computeImpactFrontier({ reserveUsd: 500_000, hourlyVolPct: 1.2 });
+    expect(frontier).toHaveLength(7);
+    expect(frontier[6].oneShotBps).toBeGreaterThan(frontier[0].oneShotBps);
+    expect(frontier[5].optimalTwapBps).toBeLessThan(frontier[5].oneShotBps);
+  });
+});

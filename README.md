@@ -115,3 +115,20 @@ Market data, onchain pool analytics, wallet trade histories, RWA datasets, and r
 - **14/14 Vitest unit tests** passing (`0` secrets, `0` E2E errors).
 
 ![Monte Carlo VaR/CVaR & Optimal TWAP Slicer](docs/screenshots/05-monte-carlo-twap-quant.png)
+![Cross-DEX Dislocation & Arbitrage Scanner](docs/screenshots/06-cross-dex-arb.png)
+
+## How CoinGecko API is Used
+
+Every desk in TailProof runs strictly server-side against the CoinGecko Analyst API with a live API Audit Trail drawer showing endpoints, latencies, and cache status:
+- `/onchain/networks/solana/wallets/{address}/trades` & `/pools/{pool}/ohlcv/minute` — Execution Forensics pairs 100 live swaps against 1-minute historical midpoints to quantify slippage, venue fill quality, and MEV sandwich patterns.
+- `/onchain/pools/megafilter` & `/ohlcv/hour` — Powers Survivorship-Bias-Free Backtesting (contrasting active pools vs. decayed PumpSwap pools under AMM friction & liquidity-depth caps) and the **10,000-Path Block Bootstrap Monte Carlo 24h VaR/CVaR + Almgren-Chriss TWAP Slicer** (`/api/quant-risk`).
+- `/rwas/issuers/xstocks-ecosystem`, `/rwas/{slug}/tickers`, `/coins/{id}/tickers`, & `/onchain/networks/solana/tokens/{mint}/pools` — Powers the 14-venue CEX vs. Solana DEX xStocks/RWA Arbitrage Matrix (`/api/rwa-venues`) and the **Live Cross-DEX Solana Venue Dislocation Scanner** (`/api/dex-arb`).
+- **CoinGecko WebSocket (`wss://stream.coingecko.com/v1` `G2`/`G5`)** — Streams live Solana pool trade and order-flow tape over `/api/stream`.
+
+## How Solana is Used
+
+- **Live Solana Mainnet RPC Swap Simulation (`/api/swap-simulate`) & Priority Fee Forensics (`getTransaction`):** Simulates real Jupiter Swap v1 transactions on Mainnet (`read-only`, returning exact Compute Units consumed and program execution logs) and inspects real on-chain priority fees.
+- **Jupiter Swap v1 Integration & Wallet Execution:** Compares live Jupiter executable quotes against CoinGecko reference prices, visualizes the `$1K → $250K` Slippage & Liquidity Wall Frontier Curve, and executes live swaps via Solana Wallet Standard.
+- **Solana Actions / Blinks v2.2 (`/actions.json`, `/api/actions/risk-check`):** Exposes Pre-Trade Risk Guard checks as shareable Solana Blinks.
+
+*Built from scratch during Long Tail: a CoinGecko API Hackathon on Solana (Dec 1–15, 2026). Data provided by [CoinGecko API](https://www.coingecko.com/en/api).*

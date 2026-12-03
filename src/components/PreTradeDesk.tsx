@@ -17,6 +17,7 @@ import type { ApiAuditEntry } from "@/lib/coingecko/types";
 import type { PreTradeRiskVerdict } from "@/lib/quant/risk-gates";
 import type { JupiterQuoteSummary } from "@/lib/solana/jupiter";
 import type { QuantRiskReport } from "@/lib/quant/monte-carlo";
+import { computeImpactFrontier } from "@/lib/quant/dex-arb";
 import { TOKEN_PRESETS } from "@/lib/solana/presets";
 import { fmtBps, fmtPrice, fmtTime, fmtUsd, shortAddr } from "@/lib/format";
 
@@ -804,6 +805,40 @@ export function PreTradeDesk({
                             ))}
                           </tbody>
                         </table>
+                      </div>
+
+                      {/* Liquidity Wall & Slippage Frontier Curve ($1K -> $250K) */}
+                      <div className="mt-3 rounded bg-[#0a0f17] border border-[#1d2634] p-2.5">
+                        <div className="flex justify-between text-[10px] font-mono-num text-slate-400 mb-1">
+                          <span>Slippage Frontier ($1K → $250K): 1x Market (Red) vs. Optimal TWAP (Green)</span>
+                          <span>100 bps wall</span>
+                        </div>
+                        <svg viewBox="0 0 460 100" className="w-full h-24">
+                          {(() => {
+                            const pts = computeImpactFrontier({
+                              reserveUsd: quantRisk.reserveUsd,
+                              hourlyVolPct: quantRisk.hourlyVolPct,
+                            });
+                            const maxBps = Math.max(150, ...pts.map((pt) => pt.oneShotBps));
+                            const toX = (i: number) => 24 + (i / (pts.length - 1)) * 412;
+                            const toY = (bps: number) => 80 - (Math.min(maxBps, bps) / maxBps) * 66;
+                            const mktLine = pts.map((pt, i) => `${toX(i).toFixed(1)},${toY(pt.oneShotBps).toFixed(1)}`).join(" ");
+                            const twapLine = pts.map((pt, i) => `${toX(i).toFixed(1)},${toY(pt.optimalTwapBps).toFixed(1)}`).join(" ");
+                            const wallY = toY(100);
+                            return (
+                              <>
+                                <line x1="24" y1={wallY} x2="436" y2={wallY} stroke="#f59e0b" strokeDasharray="3 3" strokeWidth="1" opacity="0.65" />
+                                <polyline fill="none" stroke="#ef4444" strokeWidth="2.2" points={mktLine} />
+                                <polyline fill="none" stroke="#10b981" strokeWidth="2.2" points={twapLine} />
+                                {pts.map((pt, i) => (
+                                  <text key={pt.label} x={toX(i)} y="95" textAnchor="middle" fontSize="8.5" fontFamily="monospace" fill="#94a3b8">
+                                    {pt.label}
+                                  </text>
+                                ))}
+                              </>
+                            );
+                          })()}
+                        </svg>
                       </div>
                     </div>
                   </div>

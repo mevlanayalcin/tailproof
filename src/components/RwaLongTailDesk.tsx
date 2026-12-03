@@ -1,5 +1,7 @@
 "use client";
 
+import type { CrossDexDislocation } from "@/lib/quant/dex-arb";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { Radio, Clock, ArrowRight, Calculator, ExternalLink } from "lucide-react";
 import type { ApiAuditEntry, LiveWsPoolStatsEvent, LiveWsTradeEvent } from "@/lib/coingecko/types";
@@ -46,6 +48,27 @@ export function RwaLongTailDesk({
 }) {
   const [data, setData] = useState<DeskPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [dexArbs, setDexArbs] = useState<CrossDexDislocation[]>([]);
+  const [arbLoading, setArbLoading] = useState(false);
+
+  const loadDexArb = async () => {
+    setArbLoading(true);
+    try {
+      const res = await fetch("/api/dex-arb");
+      if (res.ok) {
+        const j = (await res.json()) as { dislocations?: CrossDexDislocation[]; auditTrail?: ApiAuditEntry[] };
+        setDexArbs(j.dislocations || []);
+        if (j.auditTrail?.length) onAuditEntries(j.auditTrail);
+      }
+    } finally {
+      setArbLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadDexArb();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [error, setError] = useState<string | null>(null);
 
   // Live CoinGecko WebSocket state
@@ -579,6 +602,84 @@ export function RwaLongTailDesk({
                   </td>
                 </tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Live Cross-DEX Solana Venue Price Dislocation & Arbitrage Scanner */}
+      <div className="panel p-4 border border-emerald-500/20">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1d2634]">
+          <div>
+            <div className="text-[10px] font-mono-num uppercase tracking-wider text-emerald-400">
+              Cross-Venue Best Execution · CoinGecko /tokens/{"{mint}"}/pools
+            </div>
+            <h3 className="text-sm font-semibold text-slate-100">
+              Live Solana Cross-DEX Price Dislocation &amp; Arbitrage Scanner
+            </h3>
+          </div>
+          <button
+            onClick={loadDexArb}
+            disabled={arbLoading}
+            className="px-3 py-1 rounded bg-[#152030] hover:bg-[#1e2d42] border border-[#2a3b52] text-xs font-mono-num text-sky-300"
+          >
+            {arbLoading ? "Scanning DEXs…" : "Refresh Venues"}
+          </button>
+        </div>
+
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-xs font-mono-num">
+            <thead className="text-[10px] uppercase text-slate-500 border-b border-[#1d2634]">
+              <tr>
+                <th className="py-1.5 text-left">Asset</th>
+                <th className="py-1.5 text-left">Best Buy Venue</th>
+                <th className="py-1.5 text-left">Best Sell Venue</th>
+                <th className="py-1.5 text-right">Gross Spread</th>
+                <th className="py-1.5 text-right">Net After 30bps Fee</th>
+                <th className="py-1.5 text-right">Signal</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#161e2b]">
+              {dexArbs.map((row) => (
+                <tr key={row.mint} className="hover:bg-[#131b28]">
+                  <td className="py-2 font-bold text-slate-100">
+                    {row.symbol}{" "}
+                    <span className="text-[10px] font-normal text-slate-500">({row.venueCount} DEXs)</span>
+                  </td>
+                  <td className="py-2 text-emerald-300">
+                    {row.bestBuyDex} @ {fmtPrice(row.bestBuyPriceUsd)}
+                  </td>
+                  <td className="py-2 text-sky-300">
+                    {row.bestSellDex} @ {fmtPrice(row.bestSellPriceUsd)}
+                  </td>
+                  <td className="py-2 text-right font-semibold text-slate-100">
+                    +{row.grossSpreadBps} bps
+                  </td>
+                  <td className={`py-2 text-right font-semibold ${row.netArbBps > 0 ? "text-emerald-400" : "text-slate-400"}`}>
+                    {row.netArbBps >= 0 ? `+${row.netArbBps}` : row.netArbBps} bps
+                  </td>
+                  <td className="py-2 text-right">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                        row.executableStatus === "EXECUTABLE_ARB"
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : row.executableStatus === "MONITOR"
+                            ? "bg-amber-500/20 text-amber-300"
+                            : "bg-slate-700/60 text-slate-300"
+                      }`}
+                    >
+                      {row.executableStatus}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {dexArbs.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-slate-500">
+                    {arbLoading ? "Scanning live Orca, Raydium, Meteora, and PumpSwap pools…" : "No multi-venue dislocations loaded yet."}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
