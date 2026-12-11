@@ -9,7 +9,29 @@ export const dynamic = "force-dynamic";
 
 const SOLANA_ADDR_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+const pretradeRateHits = new Map<string, number[]>();
+function checkPretradeRateLimit(req: NextRequest, maxPerMin = 30): boolean {
+  const ip =
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ||
+    "local";
+  const now = Date.now();
+  if (pretradeRateHits.size > 500) {
+    for (const [k, v] of pretradeRateHits) {
+      if (!v.some((ts) => now - ts < 60_000)) pretradeRateHits.delete(k);
+    }
+  }
+  const recent = (pretradeRateHits.get(ip) ?? []).filter((ts) => now - ts < 60_000);
+  if (recent.length >= maxPerMin) return false;
+  recent.push(now);
+  pretradeRateHits.set(ip, recent);
+  return true;
+}
+
 export async function GET(req: NextRequest) {
+  if (!checkPretradeRateLimit(req, 30)) {
+    return NextResponse.json({ error: "Rate limit exceeded (30 pre-trade checks/min per IP)." }, { status: 429 });
+  }
   const mint = req.nextUrl.searchParams.get("mint")?.trim() || TOKEN_PRESETS[0].mint;
   const orderUsd = Math.max(50, Math.min(1_000_000, Number(req.nextUrl.searchParams.get("orderUsd") ?? 5000) || 5000));
 
@@ -24,16 +46,22 @@ export async function GET(req: NextRequest) {
       fetchXStocksCatalog(audit).catch(() => null),
     ]);
 
-    const xstockMintSet = new Set<string>(xstocks ? Array.from(xstocks.solanaMintsByCoinId.values()) : []);
-    const isRwa =
-      xstockMintSet.has(mint) ||
-      Boolean(bundle.info?.symbol?.endsWith("x")) && /xstock/i.test(bundle.info?.name ?? "");
+    const xstockMintSet = new Set<string>([
+      ...TOKEN_PRESETS.filter((t) => t.assetClass === "RWA_XSTOCK").map((t) => t.mint),
+      ...(xstocks ? Array.from(xstocks.solanaMintsByCoinId.values()) : []),
+    ]);
+    const isRwa = xstockMintSet.has(mint);
     const assetClass = isRwa ? "RWA_XSTOCK" : "SPL";
     const decimals = bundle.info?.decimals ?? (isRwa ? 8 : 6);
 
-    const topPool = bundle.topPools[0];
+    const topPool =
+      bundle.topPools.find((p) => (p.relationships?.base_token?.data?.id ?? "").endsWith(`_${mint}`)) ??
+      bundle.topPools[0];
+    // Require a positive base_token relationship match before using base_token_price_usd
+    const topPoolBaseId = topPool?.relationships?.base_token?.data?.id ?? "";
+    const isBaseMatch = Boolean(topPool && topPoolBaseId && topPoolBaseId.endsWith(`_${mint}`));
     const poolReserveUsd = Number(topPool?.attributes?.reserve_in_usd ?? 0) || 0;
-    const cgPriceUsd = Number(topPool?.attributes?.base_token_price_usd ?? 0) || 0;
+    const cgPriceUsd = isBaseMatch ? Number(topPool?.attributes?.base_token_price_usd ?? 0) || 0 : 0;
     const poolCreatedAt = topPool?.attributes?.pool_created_at;
     const poolAgeHours = poolCreatedAt
       ? Math.max(0, (Date.now() - new Date(poolCreatedAt).getTime()) / 3_600_000)
@@ -49,9 +77,10 @@ export async function GET(req: NextRequest) {
     const top10ExLpPct =
       filteredHolders.length > 0
         ? filteredHolders.slice(0, 10).reduce((s, h) => s + (Number(h.percentage) || 0), 0)
-        : bundle.info?.holders?.distribution_percentage?.top_10
-          ? Number(bundle.info.holders.distribution_percentage.top_10)
-          : null;
+        : null;
+    const top10UnfilteredPct = bundle.info?.holders?.distribution_percentage?.top_10
+      ? Number(bundle.info.holders.distribution_percentage.top_10)
+      : null;
 
     const jupiterQuote = await fetchJupiterBuyQuote({
       outputMint: mint,
@@ -60,8 +89,8 @@ export async function GET(req: NextRequest) {
       audit,
     });
 
-    const effectiveCgPrice =
-      cgPriceUsd > 0 ? cgPriceUsd : jupiterQuote?.impliedTokenPriceUsd ?? 0;
+    // Never substitute Jupiter quote as CoinGecko reference price (prevents circular 0 bps check)
+    const effectiveCgPrice = cgPriceUsd;
 
     const verdict = evaluatePreTradeRisk({
       assetClass,
@@ -106,6 +135,8 @@ export async function GET(req: NextRequest) {
         topPoolName: topPool?.attributes?.name ?? null,
         poolReserveUsd,
         poolAgeHours,
+        top10ExLpPct,
+        top10UnfilteredPct,
       },
       topHoldersExLp: filteredHolders.slice(0, 10),
       topTraders: bundle.topTraders.slice(0, 6).map((t) => ({

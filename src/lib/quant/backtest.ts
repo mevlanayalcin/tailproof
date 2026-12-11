@@ -363,7 +363,7 @@ export function runSurvivorshipBacktest(
 ): SurvivorshipComparison {
   const survivors = pools.filter((p) => !p.isDecayed);
   const survivorsOnly = evaluateUniverseBacktest("Survivors Only (Biased)", survivors, cfg);
-  const fullUniverse = evaluateUniverseBacktest("Full Universe incl. Decayed Pools", pools, cfg);
+  const fullUniverse = evaluateUniverseBacktest("Observed Cohort incl. Decayed Pools", pools, cfg);
 
   return {
     survivorsOnly,

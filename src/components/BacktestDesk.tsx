@@ -266,7 +266,7 @@ export function BacktestDesk({
 
             <div className="panel p-3.5">
               <div className="text-[11px] text-slate-400 uppercase tracking-wider">
-                Full Universe Net Return
+                Observed Cohort Net Return
               </div>
               <div
                 className={`mt-1 text-2xl font-bold font-mono-num ${
@@ -312,7 +312,7 @@ export function BacktestDesk({
               <div className="flex items-center justify-between mb-2">
                 <div>
                   <h3 className="text-xs font-semibold text-slate-100">
-                    Equity Curve: Survivors-Only (Dashed Amber) vs. Full Universe (Blue)
+                    Equity Curve: Survivors-Only (Dashed Amber) vs. Observed Cohort incl. Decayed (Blue)
                   </h3>
                   <p className="text-[11px] text-slate-500 font-mono-num">
                     Live CoinGecko Solana pool OHLCV + x*y=k AMM impact calibrated from pool reserves
@@ -335,7 +335,7 @@ export function BacktestDesk({
                   <tr>
                     <th className="py-1.5 text-left">Metric</th>
                     <th className="py-1.5 text-right text-amber-300">Survivors Only</th>
-                    <th className="py-1.5 text-right text-sky-300">Full Universe</th>
+                    <th className="py-1.5 text-right text-sky-300">Observed Cohort</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#161e2b]">

@@ -1,25 +1,33 @@
 import { NextResponse } from "next/server";
-import { fetchKeyUsage, fetchSolPriceUsd } from "@/lib/coingecko/queries";
-import { getRecentGlobalAudit, hasCoinGeckoKey } from "@/lib/coingecko/client";
+import { fetchSolPriceUsd } from "@/lib/coingecko/queries";
+import { hasCoinGeckoKey } from "@/lib/coingecko/client";
 import { fetchSolanaSlot } from "@/lib/solana/rpc";
 import { getNyseSession } from "@/lib/quant/rwa-basis";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [keyRes, slotRes, solRes] = await Promise.allSettled([
-    fetchKeyUsage(),
+  const [slotRes, solRes] = await Promise.allSettled([
     fetchSolanaSlot(),
     fetchSolPriceUsd(),
   ]);
 
-  return NextResponse.json({
-    ok: true,
-    coingeckoKeyConfigured: hasCoinGeckoKey(),
-    coingeckoUsage: keyRes.status === "fulfilled" ? keyRes.value : null,
-    solanaSlot: slotRes.status === "fulfilled" ? slotRes.value : null,
-    solPriceUsd: solRes.status === "fulfilled" ? solRes.value : null,
-    nyseSession: getNyseSession(),
-    recentAudit: getRecentGlobalAudit(40),
-  });
+  const solanaSlot = slotRes.status === "fulfilled" ? slotRes.value : null;
+  const solPriceUsd = solRes.status === "fulfilled" ? solRes.value : null;
+  const coingeckoConnected = typeof solPriceUsd === "number" && solPriceUsd > 0;
+  const ok = coingeckoConnected && solanaSlot !== null;
+
+  return NextResponse.json(
+    {
+      ok,
+      coingeckoKeyConfigured: hasCoinGeckoKey(),
+      coingeckoConnected,
+      // Global quota counters & visitor request audit logs intentionally omitted from public health
+      coingeckoUsage: null,
+      solanaSlot,
+      solPriceUsd,
+      nyseSession: getNyseSession(),
+    },
+    { status: ok ? 200 : 503 }
+  );
 }

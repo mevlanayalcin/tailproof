@@ -661,7 +661,7 @@ export function RwaLongTailDesk({
                   <td className="py-2 text-right">
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                        row.executableStatus === "EXECUTABLE_ARB"
+                        row.executableStatus === "INDICATIVE_SPREAD"
                           ? "bg-emerald-500/20 text-emerald-300"
                           : row.executableStatus === "MONITOR"
                             ? "bg-amber-500/20 text-amber-300"

@@ -116,6 +116,16 @@ export function evaluatePreTradeRisk(input: PreTradeRiskInput): PreTradeRiskVerd
         rationale: "Jupiter executable quote tightly aligned with CoinGecko market price.",
       });
     }
+  } else {
+    riskPoints += 12;
+    checks.push({
+      id: "jup_cg_deviation",
+      label: "Jupiter Quote vs. CoinGecko Market",
+      severity: "WARN",
+      value: "Reference comparison unavailable",
+      threshold: "Independent CoinGecko + Jupiter quotes required",
+      rationale: "Independent CoinGecko reference or Jupiter executable quote unavailable; never self-compared.",
+    });
   }
 
   // 3. Asset-Class-Aware Authority & Session Check

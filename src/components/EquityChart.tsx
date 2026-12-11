@@ -61,7 +61,7 @@ export function EquityChart({
         topColor: "rgba(56, 189, 248, 0.22)",
         bottomColor: "rgba(56, 189, 248, 0.01)",
         lineWidth: 2,
-        title: "Full Universe (Unbiased)",
+        title: "Observed Cohort (Incl. Decayed)",
       });
       fLine.setData(fullClean.map((p) => ({ time: p.time as Time, value: p.equityUsd })));
     }

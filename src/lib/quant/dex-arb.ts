@@ -22,7 +22,7 @@ export interface CrossDexDislocation {
   grossSpreadBps: number;
   estFeeBreakevenBps: number;
   netArbBps: number;
-  executableStatus: "EXECUTABLE_ARB" | "TIGHT_EFFICIENT" | "MONITOR";
+  executableStatus: "INDICATIVE_SPREAD" | "TIGHT_EFFICIENT" | "MONITOR";
 }
 
 export interface ImpactFrontierPoint {
@@ -78,7 +78,7 @@ export function computeCrossDexDislocation(params: {
   const netArbBps = Number((grossSpreadBps - feeBps).toFixed(1));
 
   let executableStatus: CrossDexDislocation["executableStatus"] = "TIGHT_EFFICIENT";
-  if (netArbBps >= 5) executableStatus = "EXECUTABLE_ARB";
+  if (netArbBps >= 5) executableStatus = "INDICATIVE_SPREAD";
   else if (grossSpreadBps >= 15) executableStatus = "MONITOR";
 
   return {

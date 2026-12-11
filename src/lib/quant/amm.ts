@@ -66,13 +66,16 @@ export function computeAmmImpact(params: {
   const effectiveOrder = orderUsd * (1 - feeFraction);
   const impactFraction = effectiveOrder / (effectiveDepthUsd + effectiveOrder);
   const priceImpactBps = impactFraction * 10_000;
-  const totalExecutionCostBps = priceImpactBps + dexFeeBps;
-  const estimatedCostUsd = orderUsd * (totalExecutionCostBps / 10_000);
+  // Exact multiplicative loss composition: 1 - (1 - f)(1 - p), strictly <= 10,000 bps
+  const totalLossFraction = 1 - (1 - feeFraction) * (1 - impactFraction);
+  const totalExecutionCostBps = totalLossFraction * 10_000;
+  const estimatedCostUsd = orderUsd * totalLossFraction;
 
-  // Invert impact = x / (D + x) => x = D * impact / (1 - impact)
+  // Invert price impact = (gross*(1-f)) / (D + gross*(1-f)) for gross order size at target impact bps
   const maxForBps = (bps: number) => {
     const p = bps / 10_000;
-    return (effectiveDepthUsd * p) / (1 - p);
+    const oneMinusF = Math.max(1e-6, 1 - feeFraction);
+    return (effectiveDepthUsd * p) / ((1 - p) * oneMinusF);
   };
 
   return {

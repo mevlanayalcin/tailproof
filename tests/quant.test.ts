@@ -20,6 +20,17 @@ describe("AMM impact & LP impermanent loss exactness", () => {
       dexFeeBps: 0,
     });
     expect(check.priceImpactBps).toBeCloseTo(100, 5);
+
+    // Non-zero DEX fee: exact multiplicative loss <= 10,000 bps even for huge orders, and gross round-trip matches target impact
+    const withFee = computeAmmImpact({ orderUsd: 10_000_000, poolReserveUsd: 200_000, dexFeeBps: 300 });
+    expect(withFee.totalExecutionCostBps).toBeLessThan(10_000);
+    expect(withFee.estimatedCostUsd).toBeLessThan(10_000_000);
+    const grossRoundTrip = computeAmmImpact({
+      orderUsd: withFee.executableAt100BpsUsd,
+      poolReserveUsd: 200_000,
+      dexFeeBps: 300,
+    });
+    expect(grossRoundTrip.priceImpactBps).toBeCloseTo(100, 5);
   });
 
   it("matches exact analytical V2 impermanent loss at 2x price move (-5.719%)", () => {
@@ -397,7 +408,7 @@ describe("Cross-DEX Dislocation Scanner & Slippage Frontier", () => {
     expect(res!.venueCount).toBe(3);
     expect(res!.grossSpreadBps).toBeCloseTo(50, 0);
     expect(res!.netArbBps).toBeCloseTo(20, 0);
-    expect(res!.executableStatus).toBe("EXECUTABLE_ARB");
+    expect(res!.executableStatus).toBe("INDICATIVE_SPREAD");
   });
 
   it("computes monotonically rising 1x market impact across $1K -> $250K with TWAP savings", () => {
